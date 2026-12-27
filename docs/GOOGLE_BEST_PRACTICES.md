@@ -224,3 +224,32 @@ Google 运行 Next.js 有两条官方路径：**Firebase App Hosting** 和 **Clo
   - **`shaking-head-news-google/`**：**本次新建的纯 Google Cloud 独立版**（Next.js 16 App Router + Node 24 + Firebase Auth + Firestore + Cloud Run）
 - 功能对标基准：以用户最近持续更新的 **Vite/Cloudflare 版功能特性**为参照，但代码层面做干净的 Next.js App Router 实现，**只读取原仓库参考（不修改 `shaking-head-news` 和 `shaking-head-news-vite` 任何文件）**。
 - 若未来决定合并为一个父目录三个子目录（例如 `shaking-head-news-suite/{vercel,cloudflare,google}`），只需关闭各目录进程后移动文件夹即可；注意 `shaking-head-news-google` 的 `.next` 与 `node_modules` 不进 Git、不参与 OneDrive 同步放大。
+
+
+---
+
+## 9. 首次实际上线验收记录与踩坑补丁（2026-12-27 已实测）
+
+以下结论来自本项目首次上线到 Starter Tier 的真实部署与线上探测结果，作为长期运维依据：
+
+1. **已上线的线上资产（免绑卡 Starter Tier 项目 `tensile-bindery-s4flp`）**：
+   - Cloud Run 服务名：`shn-google`（区域 `us-east1`，运行时 `nodejs24`，`--no-build` 预构建直传，`max=1`，`--no-cpu-boost`）。
+   - **自定义免费域名（推荐主入口）**：**`https://shn-news.cloud.run`**（已验证 HTTPS 200 并加入 Firebase Auth 授权域名列表）。
+   - 默认 Cloud Run 地址：`https://shn-google-148192223707.us-east1.run.app`（项目号格式）与 `https://shn-google-7gtliedqnq-ue.a.run.app`（哈希格式）。
+   - 免费应用配额：**已用 2 / 10**（`feishang-journey` + `shn-google`，剩余 8 个）。
+
+2. **`.cloud.run` 域名禁用词分段校验实测**：
+   - 官方 `apps.md` 列出禁用片段含 `gcp`、`google`、`cloud` 等——实测 `shn-gcp.cloud.run` 和 `shn-google.cloud.run` 都因**包含禁用片段（按连字符分段识别）**而被拒绝；改用不含禁用片段的 `shn-news` 一次成功。
+
+3. **Cloud Run 默认 `*.run.app` 域名的根路径 `/healthz` 是 Google 前端保留路径**：
+   - 实测 `https://<service>...run.app/healthz` 被 Google 负载均衡层拦截返回 **404**（流量根本没进容器！），而 `/api/healthz` 与应用自定义路由正常。
+   - **运维铁律**：Uptime Kuma / WebMonitor 对 Cloud Run 服务做健康检查，请探测 **`/api/healthz`**，不要探测根 `/healthz`。
+
+4. **Firestore 使用独立命名数据库 `shn-google-db`（而不是 `(default)`）**：
+   - 线上为该应用创建的是命名 Firestore 数据库 **`shn-google-db`**（`us-east1`，Enterprise 引擎但免费层模式 `freeTier: true`、`freeTierLimited: true`），数据库规则只作用于此命名数据库，天然与其它应用的 `(default)` 数据库隔离。
+   - 源码已支持 `databaseId`：`src/lib/firebase-config.ts` 读取运行时环境变量 **`NEXT_PUBLIC_FIREBASE_DATABASE_ID`**，`src/lib/firebase.ts` 有值时调用 `getFirestore(app, databaseId)`。**后续维护或重新部署 `shn-google` 时，Cloud Run 环境变量必须保留 `NEXT_PUBLIC_FIREBASE_DATABASE_ID=shn-google-db`**（以及 `NEXT_PUBLIC_FIREBASE_API_KEY`、`NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`、`NEXT_PUBLIC_FIREBASE_PROJECT_ID`、`NEXT_PUBLIC_FIREBASE_APP_ID`），否则前端会回落到默认数据库导致读写被规则拒绝。
+   - `firestore.rules` 采用精确白名单策略（仅允许本人 `get/delete` `users/{uid}/settings/profile`、`users/{uid}/rss_sources/list`、`users/{uid}/daily_stats/{YYYY-MM-DD}`；写入时校验字段名集合 `hasAll`+`hasOnly`、类型、枚举值与数值上下界；禁止 `list` 枚举；其余路径 Default Deny）。已通过独立规则审计（4/5）及线上未认证 403 拒绝探测。前端只用 `getDoc`/`setDoc`（无集合查询），与该规则完全兼容。
+   - 若未来调整前端 `src/types/settings.ts` 的字段，**必须同步更新 `firestore.rules` 的键名与枚举白名单并重新部署规则**，否则写入会被 `hasOnly` 拒绝。
+
+5. **Google Sign-In 配置实测结果**：
+   - Provider 已启用；Firebase Auth 授权域名列表已包含：`tensile-bindery-s4flp.firebaseapp.com`、`tensile-bindery-s4flp.web.app`、`shn-google-148192223707.us-east1.run.app`、`shn-google-7gtliedqnq-ue.a.run.app`、`localhost`、`shn-news.cloud.run`。

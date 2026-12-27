@@ -4,6 +4,7 @@ export interface FirebaseRuntimeConfig {
   authDomain?: string
   appId?: string
   messagingSenderId?: string
+  databaseId?: string
 }
 
 declare global {
@@ -30,10 +31,12 @@ export function buildFirebaseRuntimeConfigFromEnv(
   const authDomain = clean(env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN)
   const appId = clean(env.NEXT_PUBLIC_FIREBASE_APP_ID)
   const messagingSenderId = clean(env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID)
+  const databaseId = clean(env.NEXT_PUBLIC_FIREBASE_DATABASE_ID)
 
   if (authDomain) config.authDomain = authDomain
   if (appId) config.appId = appId
   if (messagingSenderId) config.messagingSenderId = messagingSenderId
+  if (databaseId) config.databaseId = databaseId
 
   return config
 }
@@ -64,5 +67,6 @@ export function resolveClientFirebaseConfig(): FirebaseRuntimeConfig | null {
     NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
     NEXT_PUBLIC_FIREBASE_APP_ID: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
     NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+    NEXT_PUBLIC_FIREBASE_DATABASE_ID: process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID,
   })
 }

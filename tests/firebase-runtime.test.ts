@@ -35,3 +35,23 @@ describe('Firebase runtime configuration', () => {
     expect(script).toContain('\\u003cscript>')
   })
 })
+
+
+describe('databaseId passthrough for named Firestore database', () => {
+  it('includes databaseId when NEXT_PUBLIC_FIREBASE_DATABASE_ID is set', () => {
+    const cfg = buildFirebaseRuntimeConfigFromEnv({
+      NEXT_PUBLIC_FIREBASE_API_KEY: 'test-key',
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'proj-1',
+      NEXT_PUBLIC_FIREBASE_DATABASE_ID: 'shn-google-db',
+    })
+    expect(cfg?.databaseId).toBe('shn-google-db')
+  })
+  it('omits databaseId when env var is empty so default database is used', () => {
+    const cfg = buildFirebaseRuntimeConfigFromEnv({
+      NEXT_PUBLIC_FIREBASE_API_KEY: 'test-key',
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'proj-1',
+      NEXT_PUBLIC_FIREBASE_DATABASE_ID: '',
+    })
+    expect(cfg && 'databaseId' in cfg).toBe(false)
+  })
+})

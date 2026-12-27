@@ -74,3 +74,11 @@ cd .next/standalone
 ## License
 
 MPL-2.0（与 Shaking Head News 既有开源版本一致；热榜解析思路参考 MIT 协议开源项目 vikiboss/60s）。
+
+
+## 线上实例（Google Cloud Starter Tier 免绑卡部署）
+
+- 主入口：https://shn-news.cloud.run
+- 默认地址：https://shn-google-148192223707.us-east1.run.app
+- 健康检查接口：`/api/healthz`（注意 `*.run.app` 根路径 `/healthz` 为 Google 前端保留返回 404）
+- 认证与数据库：Firebase Authentication Google Sign-In + 命名 Firestore 数据库 `shn-google-db`（规则见 `firestore.rules`，环境变量 `NEXT_PUBLIC_FIREBASE_DATABASE_ID` 指定）。

@@ -5,20 +5,91 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
-    function isReasonableDoc() {
-      return request.resource.data.keys().size() < 50;
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'rotationEnabled',
+          'rotationMode',
+          'rotationInterval',
+          'maxAngle',
+          'fontSize',
+          'layoutMode',
+          'theme',
+          'language',
+          'overrideReducedMotion',
+          'version',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'rotationEnabled',
+          'rotationMode',
+          'rotationInterval',
+          'maxAngle',
+          'fontSize',
+          'layoutMode',
+          'theme',
+          'language',
+          'overrideReducedMotion',
+          'version',
+          'updatedAt'
+        ])
+        && data.rotationEnabled is bool
+        && data.rotationMode in ['swing', 'tilt']
+        && data.rotationInterval is number
+        && data.rotationInterval >= 15
+        && data.rotationInterval <= 300
+        && data.maxAngle is number
+        && data.maxAngle >= 0.5
+        && data.maxAngle <= 5
+        && data.fontSize in ['small', 'medium', 'large', 'xlarge']
+        && data.layoutMode in ['comfortable', 'compact']
+        && data.theme in ['light', 'dark', 'system']
+        && data.language in ['zh', 'en']
+        && data.overrideReducedMotion is bool
+        && data.version is int
+        && data.version >= 1
+        && data.updatedAt is number
+        && data.updatedAt >= 0;
     }
 
-    match /users/{userId} {
-      allow read: if isOwner(userId);
-      allow create, update: if isOwner(userId) && isReasonableDoc();
-      allow delete: if isOwner(userId);
+    function isValidRssSources(data) {
+      return data.keys().hasAll(['sources', 'version', 'updatedAt'])
+        && data.keys().hasOnly(['sources', 'version', 'updatedAt'])
+        && data.sources is list
+        && data.sources.size() <= 200
+        && data.version is int
+        && data.version >= 1
+        && data.updatedAt is number
+        && data.updatedAt >= 0;
+    }
 
-      match /{subcollection}/{document=**} {
-        allow read: if isOwner(userId);
-        allow create, update: if isOwner(userId) && isReasonableDoc();
-        allow delete: if isOwner(userId);
-      }
+    function isValidDailyStats(data, dateKey) {
+      return data.keys().hasAll(['date', 'readingSeconds', 'rotationCount', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'readingSeconds', 'rotationCount', 'updatedAt'])
+        && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.date is string
+        && data.date.size() == 10
+        && data.date == dateKey
+        && data.readingSeconds is number
+        && data.readingSeconds >= 0
+        && data.rotationCount is int
+        && data.rotationCount >= 0
+        && data.updatedAt is number
+        && data.updatedAt >= 0;
+    }
+
+    match /users/{userId}/settings/{docId} {
+      allow get, delete: if isOwner(userId) && docId == 'profile';
+      allow create, update: if isOwner(userId) && docId == 'profile' && isValidSettings(request.resource.data);
+    }
+
+    match /users/{userId}/rss_sources/{docId} {
+      allow get, delete: if isOwner(userId) && docId == 'list';
+      allow create, update: if isOwner(userId) && docId == 'list' && isValidRssSources(request.resource.data);
+    }
+
+    match /users/{userId}/daily_stats/{dateKey} {
+      allow get, delete: if isOwner(userId) && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+      allow create, update: if isOwner(userId) && isValidDailyStats(request.resource.data, dateKey);
     }
 
     // Default deny: all other paths are rejected.

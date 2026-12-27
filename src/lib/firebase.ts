@@ -18,7 +18,7 @@ export function getFirebaseServices(): FirebaseServices | null {
     return null
   }
 
-  const key = `${config.projectId}:${config.apiKey}`
+  const key = `${config.projectId}:${config.apiKey}:${config.databaseId || '(default)'}`
   if (cachedServices && cachedKey === key) {
     return cachedServices
   }
@@ -26,7 +26,7 @@ export function getFirebaseServices(): FirebaseServices | null {
   try {
     const app = getApps().length > 0 ? getApp() : initializeApp(config)
     const auth = getAuth(app)
-    const db = getFirestore(app)
+    const db = config.databaseId ? getFirestore(app, config.databaseId) : getFirestore(app)
     cachedServices = { app, auth, db }
     cachedKey = key
     return cachedServices
