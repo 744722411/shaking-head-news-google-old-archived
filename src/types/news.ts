@@ -1,0 +1,104 @@
+export const HOT_BOARD_KEYS = [
+  'weibo',
+  'bili',
+  'zhihu',
+  'baidu',
+  'toutiao',
+  'douyin',
+  'quark',
+] as const
+
+export type HotBoardKey = (typeof HOT_BOARD_KEYS)[number]
+
+export interface HotBoardMeta {
+  key: HotBoardKey
+  labelZh: string
+  labelEn: string
+  accent: string
+}
+
+export const HOT_BOARD_META: Record<HotBoardKey, HotBoardMeta> = {
+  weibo: { key: 'weibo', labelZh: '微博热搜', labelEn: 'Weibo', accent: '#f59e0b' },
+  bili: { key: 'bili', labelZh: 'B站热搜', labelEn: 'Bilibili', accent: '#ec4899' },
+  zhihu: { key: 'zhihu', labelZh: '知乎热榜', labelEn: 'Zhihu', accent: '#3b82f6' },
+  baidu: { key: 'baidu', labelZh: '百度热搜', labelEn: 'Baidu', accent: '#2563eb' },
+  douyin: { key: 'douyin', labelZh: '抖音热点', labelEn: 'Douyin', accent: '#111827' },
+  toutiao: { key: 'toutiao', labelZh: '今日头条', labelEn: 'Toutiao', accent: '#ef4444' },
+  quark: { key: 'quark', labelZh: '夸克热榜', labelEn: 'Quark', accent: '#0ea5e9' },
+}
+
+export interface Daily60sPayload {
+  date: string
+  news: string[]
+  cover?: string
+  tip?: string
+  image?: string
+  url?: string
+  dayOfWeek: string
+  lunarDate?: string
+  updated?: string
+  source?: string
+}
+
+export interface HotBoardItem {
+  id?: string
+  title: string
+  url: string
+  hot?: string
+  hotValue?: number
+  description?: string
+  cover?: string
+}
+
+export interface AiNewsItem {
+  title: string
+  description: string
+  url: string
+  source: string
+  date: string
+}
+
+export interface AiNewsPayload {
+  date: string
+  news: AiNewsItem[]
+  provider?: 'ai-bot' | 'ithome'
+}
+
+export interface HomeSourceError {
+  source: string
+  message: string
+}
+
+export interface HomeApiResponse {
+  ok: true
+  generatedAt: string
+  daily60s: Daily60sPayload | null
+  aiNews: AiNewsPayload | null
+  boards: {
+    weibo: HotBoardItem[]
+    bili: HotBoardItem[]
+    zhihu: HotBoardItem[]
+  }
+  errors: HomeSourceError[]
+}
+
+export interface BoardApiResponse {
+  ok: true
+  key: HotBoardKey
+  generatedAt: string
+  items: HotBoardItem[]
+}
+
+export interface RssFeedItem {
+  title: string
+  link: string
+  description: string
+  pubDate: string
+}
+
+export interface RssFeedResponse {
+  ok: true
+  feedTitle: string
+  feedUrl: string
+  items: RssFeedItem[]
+}

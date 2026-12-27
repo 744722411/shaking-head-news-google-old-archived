@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.env
+.env.local
+.env.*.local
+*.tsbuildinfo
+next-env.d.ts
+_reference_readonly/
+coverage/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,12 @@
+.git
+.gitignore
+_reference_readonly
+docs
+tests
+.next/cache
+node_modules/.cache
+*.tsbuildinfo
+coverage
+.env
+.env.local
+.env.*.local
