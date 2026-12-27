@@ -195,6 +195,8 @@ Google 运行 Next.js 有两条官方路径：**Firebase App Hosting** 和 **Clo
   4. 超时 `AbortSignal.timeout(8000)`、响应体最大 **1 MiB**（边读流边计数，超限立即中断取消流）、响应 `Content-Type` 校验；
   5. 单元测试覆盖 `127.0.0.1`、`localhost`、`192.168.x.x`、`10.x.x.x`、`169.254.169.254`（云元数据 IP）、`[::1]`、`[::ffff:127.0.0.1]` 均被拒绝。
 
+- **更新注记（2026-12-27）**：用户本人明确授权 Google 版在服务端调用其自托管的 `60s` Worker（`https://60s.oheng.com/v3`，OpenAPI v3 裸 JSON）作为优先上游；仅在 Next.js 服务端模块 `src/lib/server/aggregator.ts` 中通过服务端专用环境变量 `SIXTY_S_WORKER_ENABLED`（默认开启）与 `SIXTY_S_WORKER_BASE_URL` 发起出站请求（不暴露给浏览器 `NEXT_PUBLIC_*`）。可用频道（`60s`、`weibo`、`zhihu`、`baidu/hot`、`toutiao`、`douyin`）主供并自动静默回退公开源，`it-news` 作为 AI-Bot 失败后的 IT之家 RSS 前置兜底，`bili` / `quark` 因实测 Worker 502 继续维持直连主供。此为纯出站数据请求，应用前端、认证与存储仍在 Google Cloud Run / Firebase Auth / Firestore，无 Cloudflare 账号、SDK 或组件绑定耦合。
+
 ---
 
 ## 7. 构建与 Starter Tier 部署最佳实践

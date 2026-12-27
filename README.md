@@ -25,6 +25,15 @@ NEXT_PUBLIC_FIREBASE_APP_ID=
 NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
 ```
 
+以下为**仅服务端**可选环境变量（严禁添加 `NEXT_PUBLIC_` 前缀，仅在 Next.js 服务端聚合模块 `src/lib/server/aggregator.ts` 读取）：
+
+```bash
+SIXTY_S_WORKER_ENABLED=true
+SIXTY_S_WORKER_BASE_URL=https://60s.oheng.com/v3
+```
+
+默认开启并使用部署者自托管的 `60s` Worker 作为优先数据源（`60s`、`weibo`、`zhihu`、`baidu/hot`、`toutiao`、`douyin` 优先请求 Worker，AI-Bot 失败时先兜底 Worker `it-news` 再兜底 IT之家 RSS），任意请求失败/非 200/超时/空数据时自动回退公开直连源；`bili` 与 `quark` 维持直连主路径。设为 `SIXTY_S_WORKER_ENABLED=false` 可一键关闭 Worker 并完全直走公开源。
+
 ### Cloud Run `--no-build` 运行时注入机制
 
 根布局 `src/app/layout.tsx` 启用 `dynamic = 'force-dynamic'`，每次请求在容器运行时读取 `process.env.NEXT_PUBLIC_FIREBASE_*`，安全转义（`<` → `\u003c`）后注入 `window.__FIREBASE_RUNTIME_CONFIG__`。因此部署阶段修改 Cloud Run 环境变量无需重新执行 `next build` 即可立即生效。

@@ -192,7 +192,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </motion.div>
       </main>
 
-      <footer className="border-t border-[hsl(var(--border))] py-5 text-center text-xs text-[hsl(var(--muted-foreground))]">
+      <footer className="border-t border-[hsl(var(--border))] py-5 pb-28 text-center text-xs text-[hsl(var(--muted-foreground))]">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <p>{t('nonMedicalNotice')}</p>
           <p className="mt-1">

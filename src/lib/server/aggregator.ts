@@ -2,8 +2,9 @@
  * Pure Node.js news aggregator for the Google Cloud Run edition.
  *
  * Upstream parsing contracts adapted from the MIT-licensed `vikiboss/60s`
- * project (https://github.com/vikiboss/60s). No cookies, tokens, or
- * third-party proxy backends are hardcoded.
+ * project (https://github.com/vikiboss/60s). Supports an optional self-hosted
+ * 60s Worker (server-side only via `SIXTY_S_WORKER_BASE_URL`) with automatic
+ * fallback to public upstream sources. No cookies or tokens are hardcoded.
  */
 
 import type {
@@ -20,11 +21,35 @@ import { decodeHtmlEntities, parseFeedXml } from '@/lib/server/rss'
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36'
 
+const DEFAULT_SIXTY_S_WORKER_BASE_URL = 'https://60s.oheng.com/v3'
+const WORKER_TIMEOUT_MS = 5_000
 const UPSTREAM_TIMEOUT_MS = 6_000
 const MAX_CACHE_ENTRIES = 64
 const BOARD_TTL_MS = 5 * 60 * 1000
 const AI_NEWS_TTL_MS = 10 * 60 * 1000
 const DAILY_60S_TTL_MS = 20 * 60 * 1000
+
+const WORKER_BOARD_PATHS: Partial<Record<HotBoardKey, string>> = {
+  weibo: '/weibo',
+  zhihu: '/zhihu',
+  baidu: '/baidu/hot',
+  toutiao: '/toutiao',
+  douyin: '/douyin',
+}
+
+function isSixtySWorkerEnabled(): boolean {
+  const raw = process.env.SIXTY_S_WORKER_ENABLED?.trim().toLowerCase()
+  return raw !== 'false'
+}
+
+function getSixtySWorkerBaseUrl(): string {
+  const raw = process.env.SIXTY_S_WORKER_BASE_URL?.trim() || DEFAULT_SIXTY_S_WORKER_BASE_URL
+  return raw.replace(/\/+$/, '')
+}
+
+function getWorkerCacheScope(): string {
+  return isSixtySWorkerEnabled() ? `worker:${getSixtySWorkerBaseUrl()}` : 'direct'
+}
 
 interface CacheEntry {
   expiresAt: number
@@ -223,7 +248,42 @@ async function fetchUpstreamText(
   return response.text()
 }
 
-export async function fetchDaily60sRaw(): Promise<Daily60sPayload> {
+async function fetchWorkerJson(endpointPath: string): Promise<unknown> {
+  const baseUrl = getSixtySWorkerBaseUrl()
+  const normalizedPath = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`
+  return fetchUpstreamJson(
+    `${baseUrl}${normalizedPath}`,
+    { Accept: 'application/json' },
+    WORKER_TIMEOUT_MS
+  )
+}
+
+async function fetchDaily60sFromWorker(): Promise<Daily60sPayload | null> {
+  const body = await fetchWorkerJson('/60s')
+  if (!isRecord(body) || !Array.isArray(body.news) || body.news.length === 0) {
+    return null
+  }
+  const news = body.news.map((item) => decodeHtmlEntities(asString(item))).filter(Boolean)
+  if (news.length === 0) {
+    return null
+  }
+
+  const fallbackDate = getShanghaiDateParts(0)
+  return {
+    date: asString(body.date).trim() || fallbackDate.iso,
+    news,
+    cover: normalizeHttpsUrl(body.cover),
+    tip: decodeHtmlEntities(asString(body.tip)),
+    image: normalizeHttpsUrl(body.image),
+    url: normalizeHttpsUrl(body.url || body.link),
+    dayOfWeek: asString(body.dayOfWeek || body.day_of_week).trim() || fallbackDate.weekday,
+    lunarDate: asString(body.lunarDate || body.lunar_date).trim(),
+    updated: asString(body.updated).trim(),
+    source: '60s-worker',
+  }
+}
+
+async function fetchDaily60sFromStaticMirrors(): Promise<Daily60sPayload> {
   const candidates = [0, -1, -2].map((offset) => getShanghaiDateParts(offset))
 
   for (const candidate of candidates) {
@@ -266,6 +326,19 @@ export async function fetchDaily60sRaw(): Promise<Daily60sPayload> {
   }
 
   throw new Error('无法获取近期 60s 每日简报')
+}
+
+export async function fetchDaily60sRaw(): Promise<Daily60sPayload> {
+  if (isSixtySWorkerEnabled()) {
+    try {
+      const fromWorker = await fetchDaily60sFromWorker()
+      if (fromWorker) return fromWorker
+    } catch {
+      // Silently fall back to static mirrors.
+    }
+  }
+
+  return fetchDaily60sFromStaticMirrors()
 }
 
 function normalizeAiBotDate(dateText: string, fallbackIso: string): string {
@@ -326,6 +399,61 @@ export function parseAiBotHtml(html: string): AiNewsItem[] {
   return items
 }
 
+function normalizeWorkerItNewsDate(
+  published: unknown,
+  publishedAt: unknown,
+  fallbackIso: string
+): string {
+  const rawPublished = asString(published).trim()
+  if (/^\d{4}-\d{2}-\d{2}/.test(rawPublished)) {
+    return rawPublished.slice(0, 10)
+  }
+  if (typeof publishedAt === 'number' && Number.isFinite(publishedAt) && publishedAt > 0) {
+    const d = new Date(publishedAt)
+    if (!Number.isNaN(d.getTime())) {
+      return d.toISOString().slice(0, 10)
+    }
+  }
+  if (rawPublished) {
+    const d = new Date(rawPublished)
+    if (!Number.isNaN(d.getTime())) {
+      return d.toISOString().slice(0, 10)
+    }
+    return rawPublished.slice(0, 32)
+  }
+  return fallbackIso
+}
+
+async function fetchWorkerItNewsFallback(limit = 25): Promise<AiNewsPayload | null> {
+  const body = await fetchWorkerJson('/it-news')
+  if (!Array.isArray(body) || body.length === 0) return null
+
+  const fallbackIso = getShanghaiDateParts(0).iso
+  const news = body
+    .map((entry): AiNewsItem | null => {
+      if (!isRecord(entry)) return null
+      const title = decodeHtmlEntities(asString(entry.title))
+      const url = normalizeHttpsUrl(entry.url || entry.link)
+      if (!title || !url) return null
+      return {
+        title,
+        description: decodeHtmlEntities(asString(entry.description)),
+        url,
+        source: '60s Worker IT资讯',
+        date: normalizeWorkerItNewsDate(entry.published, entry.publishedAt, fallbackIso),
+      }
+    })
+    .filter((item): item is AiNewsItem => item !== null)
+    .slice(0, limit)
+
+  if (news.length === 0) return null
+  return {
+    date: news[0].date || fallbackIso,
+    news,
+    provider: 'ithome',
+  }
+}
+
 async function fetchItHomeFallback(limit = 25): Promise<AiNewsPayload> {
   const xml = await fetchUpstreamText('https://www.ithome.com/rss/')
   const parsed = parseFeedXml(xml, 'https://www.ithome.com/rss/', limit)
@@ -358,7 +486,16 @@ export async function fetchAiNewsRaw(): Promise<AiNewsPayload> {
       }
     }
   } catch {
-    // Fall back to IT之家 RSS.
+    // Fall back to Worker IT news or IT之家 RSS.
+  }
+
+  if (isSixtySWorkerEnabled()) {
+    try {
+      const fromWorker = await fetchWorkerItNewsFallback(25)
+      if (fromWorker) return fromWorker
+    } catch {
+      // Fall back to IT之家 RSS.
+    }
   }
 
   return fetchItHomeFallback(25)
@@ -582,16 +719,81 @@ const BOARD_FETCHERS: Record<HotBoardKey, () => Promise<HotBoardItem[]>> = {
   quark: fetchQuark,
 }
 
+function mapWorkerHotBoardItems(body: unknown): HotBoardItem[] {
+  if (!Array.isArray(body)) return []
+
+  return body
+    .map((entry): HotBoardItem | null => {
+      if (!isRecord(entry)) return null
+      const title = decodeHtmlEntities(asString(entry.title))
+      const url = normalizeHttpsUrl(entry.url || entry.link)
+      if (!title || !url) return null
+
+      const rawHotValue = entry.hotValue
+      const parsedHotValue =
+        typeof rawHotValue === 'number'
+          ? rawHotValue
+          : typeof rawHotValue === 'string' && rawHotValue.trim() !== ''
+            ? Number(rawHotValue)
+            : Number.NaN
+      const hasHotValue = Number.isFinite(parsedHotValue) && parsedHotValue > 0
+      const hotText =
+        asString(entry.hot).trim() || (hasHotValue ? formatHotScore(parsedHotValue) : '')
+      const description = decodeHtmlEntities(asString(entry.description))
+      const cover = normalizeHttpsUrl(entry.cover)
+      const id = asString(entry.id).trim()
+
+      const item: HotBoardItem = { title, url }
+      if (id) item.id = id
+      if (hasHotValue) item.hotValue = parsedHotValue
+      if (hotText) item.hot = hotText
+      if (description) item.description = description
+      if (cover) item.cover = cover
+      return item
+    })
+    .filter((item): item is HotBoardItem => item !== null)
+}
+
+async function fetchHotBoardWithFallback(key: HotBoardKey): Promise<HotBoardItem[]> {
+  const workerPath = WORKER_BOARD_PATHS[key]
+  if (workerPath && isSixtySWorkerEnabled()) {
+    try {
+      const body = await fetchWorkerJson(`${workerPath}?limit=30`)
+      const items = mapWorkerHotBoardItems(body)
+      if (items.length > 0) {
+        return items
+      }
+    } catch {
+      // Silently fall back to direct upstream parser.
+    }
+  }
+
+  return BOARD_FETCHERS[key]()
+}
+
 export async function getDaily60s(refresh = false): Promise<Daily60sPayload> {
-  return resolveCached('daily60s', DAILY_60S_TTL_MS, refresh, fetchDaily60sRaw)
+  return resolveCached(
+    `daily60s:${getWorkerCacheScope()}`,
+    DAILY_60S_TTL_MS,
+    refresh,
+    fetchDaily60sRaw
+  )
 }
 
 export async function getAiNews(refresh = false): Promise<AiNewsPayload> {
-  return resolveCached('ai-news', AI_NEWS_TTL_MS, refresh, fetchAiNewsRaw)
+  return resolveCached(
+    `ai-news:${getWorkerCacheScope()}`,
+    AI_NEWS_TTL_MS,
+    refresh,
+    fetchAiNewsRaw
+  )
 }
 
 export async function getHotBoard(key: HotBoardKey, refresh = false): Promise<HotBoardItem[]> {
-  return resolveCached(`board:${key}`, BOARD_TTL_MS, refresh, BOARD_FETCHERS[key])
+  const cacheKey = WORKER_BOARD_PATHS[key]
+    ? `board:${key}:${getWorkerCacheScope()}`
+    : `board:${key}`
+  return resolveCached(cacheKey, BOARD_TTL_MS, refresh, () => fetchHotBoardWithFallback(key))
 }
 
 function errorMessage(reason: unknown): string {
